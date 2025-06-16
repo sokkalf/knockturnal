@@ -75,11 +75,11 @@ $(TARGET).hex: $(TARGET).elf
 	avr-objcopy -O ihex -R .eeprom $< $@
 
 ## 7.  Flash --------------------------------------------------------------
-PROGRAMMER ?= $(AVRDUDE_PROGRAMMER)   # or override: make flash PROGRAMMER=usbasp
-PORT       ?= usb                      # /dev/ttyUSB0 if you use a serial bootloader
+PROGRAMMER ?= stk500v1   # or override: make flash PROGRAMMER=usbasp
+PORT       ?= /dev/ttyACM0                      # /dev/ttyUSB0 if you use a serial bootloader
 
 flash: $(TARGET).hex
-	avrdude -p $(MCU) -c $(PROGRAMMER) -P $(PORT) -U flash:w:$<
+	avrdude -p $(MCU) -c $(PROGRAMMER) -b 19200 -P $(PORT) -U flash:w:$<
 
 ## 8.  House-keeping ------------------------------------------------------
 clean:
