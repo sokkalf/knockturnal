@@ -17,7 +17,7 @@ CORE_DIR      := $(AVR_CORE_PATH)/avr/cores/tiny
 VARIANT_DIR   := $(AVR_CORE_PATH)/avr/variants/tinyx5
 
 # Your local libraries
-LIBS_DIR      := $(HOME)/avr/libs
+LIBS_DIR      := ./libs
 TWS_DIR       := $(LIBS_DIR)/TinyWireS
 
 ### 3 · Flags #################################################################
