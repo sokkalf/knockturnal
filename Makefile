@@ -51,8 +51,13 @@ $(B)/pwm_test: test/pwm_test.c src/pwm.c src/pwm.h
 	@mkdir -p $(B)
 	cc -O2 -Wall -Itest/mock -Isrc -o $@ $<
 
-test: $(B)/pwm_test
+$(B)/twi_test: test/twi_test.c src/twi_slave.c src/twi_slave.h src/regs.h
+	@mkdir -p $(B)
+	cc -O2 -Wall -Itest/mock -Isrc -o $@ $<
+
+test: $(B)/pwm_test $(B)/twi_test
 	$(B)/pwm_test | tail -1
+	$(B)/twi_test
 
 clean:
 	rm -rf $(B)
