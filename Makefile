@@ -1,112 +1,60 @@
 ###############################################################################
-#  ATtiny85 · make-driven “Arduino” build (ATTinyCore + TinyWireS)
-#  --------------------------------------------------------------------------
-#  make            → build build/firmware.hex
-#  make flash      → upload  (override PROGRAMMER / PORT / BAUD as you like)
-#  make clean      → wipe the build/ directory
+#  Knockturnal: ATtiny85 RGB notification LED (bare-metal avr-gcc)
+#
+#  make          build build/knockturnal.hex
+#  make flash    upload via ISP (override PROGRAMMER / PORT / BAUD)
+#  make fuses    8 MHz internal clock, no CKDIV8 (lfuse 0xE2)
+#  make test     host-side unit tests
+#  make clean
 ###############################################################################
+MCU   ?= attiny85
+F_CPU ?= 8000000UL
 
-### 1 · MCU / clock ###########################################################
-MCU         ?= attiny85
-F_CPU       ?= 8000000UL          # must match your fuses
+B      := build
+SRC    := $(wildcard src/*.c) common/colour.c
+OBJ    := $(patsubst %.c,$(B)/%.o,$(SRC))
+CFLAGS := -mmcu=$(MCU) -DF_CPU=$(F_CPU) -Os -std=gnu11 -Wall -Wextra \
+          -ffunction-sections -fdata-sections -flto -Isrc -Icommon -I$(B)
+LDFLAGS := -mmcu=$(MCU) -Os -flto -Wl,--gc-sections
 
-### 2 · Paths #################################################################
-# ATTinyCore checkout
-AVR_CORE_PATH ?= $(HOME)/avr/cores/ATTinyCore
-CORE_DIR      := $(AVR_CORE_PATH)/avr/cores/tiny
-VARIANT_DIR   := $(AVR_CORE_PATH)/avr/variants/tinyx5
+all: $(B)/knockturnal.hex
 
-# Your local libraries
-LIBS_DIR      := ./libs
-TWS_DIR       := $(LIBS_DIR)/TinyWireS
+$(B)/colour_luts.h: common/gen_luts.py
+	@mkdir -p $(B)
+	python3 $< $@
 
-### 3 · Flags #################################################################
-COMMON_FLAGS := \
-    -mmcu=$(MCU) -DF_CPU=$(F_CPU) \
-    -I$(CORE_DIR) -I$(VARIANT_DIR) -DARDUINO_ARCH_AVR -DTIMER_TO_USE_FOR_MILLIS=0 -fcommon
-
-CFLAGS   := -std=gnu11   $(COMMON_FLAGS) -Os -ffunction-sections -fdata-sections \
-            -flto -Wl,--gc-sections
-
-CXXFLAGS := -std=gnu++14 $(COMMON_FLAGS) -Os -ffunction-sections -fdata-sections \
-            -flto -Wl,--gc-sections -fno-exceptions -fno-threadsafe-statics \
-            -I$(TWS_DIR) -I$(TWS_DIR)/utility      # TinyWireS headers
-
-LDFLAGS  := -mmcu=$(MCU)
-
-### 4 · Sources ###############################################################
-# --- application code ---
-APP_SRC  := $(wildcard src/*.cpp)
-APP_OBJ  := $(patsubst src/%.cpp,build/%.o,$(APP_SRC))
-
-# --- TinyWireS (C + C++) ---
-TWS_SRC  := $(wildcard $(TWS_DIR)/*.cpp) $(wildcard $(TWS_DIR)/utility/*.c)
-TWS_OBJ  := $(patsubst $(TWS_DIR)/%.cpp,build/lib/%.o,$(filter %.cpp,$(TWS_SRC))) \
-            $(patsubst $(TWS_DIR)/%.c,  build/lib/%.o,$(filter %.c,$(TWS_SRC)))
-
-# --- ATTinyCore ---
-CORE_C_SRC   := $(wildcard $(CORE_DIR)/*.c)
-CORE_CPP_SRC := $(wildcard $(CORE_DIR)/*.cpp)
-CORE_C_OBJ   := $(patsubst $(CORE_DIR)/%.c,  build/core/%.o,$(CORE_C_SRC))
-CORE_CPP_OBJ := $(patsubst $(CORE_DIR)/%.cpp,build/core/%.o,$(CORE_CPP_SRC))
-CORE_LIB     := $(CORE_DIR)/libcore.a
-
-OBJ   := $(APP_OBJ) $(TWS_OBJ)
-
-### 5 · Default target ########################################################
-.DEFAULT_GOAL := all
-all: build/firmware.hex
-
-### 6 · Pattern rules #########################################################
-# ensure an output folder exists for every object
-
-build/%.o: src/%.cpp
-	@mkdir -p $(dir $@)
-	avr-g++ $(CXXFLAGS) -c $< -o $@
-
-# 6-B  TinyWireS (.cpp)
-build/lib/%.o: $(TWS_DIR)/%.cpp
-	@mkdir -p $(dir $@)
-	avr-g++ $(CXXFLAGS) -c $< -o $@
-
-# 6-C  TinyWireS (.c)
-build/lib/%.o: $(TWS_DIR)/%.c
+$(B)/%.o: %.c $(B)/colour_luts.h $(wildcard src/*.h common/*.h)
 	@mkdir -p $(dir $@)
 	avr-gcc $(CFLAGS) -c $< -o $@
 
-# 6-D  ATTinyCore C / C++
-build/core/%.o: $(CORE_DIR)/%.c
-	@mkdir -p $(dir $@)
-	avr-gcc $(CFLAGS) -c $< -o $@
-
-build/core/%.o: $(CORE_DIR)/%.cpp
-	@mkdir -p $(dir $@)
-	avr-g++ $(CXXFLAGS) -c $< -o $@
-
-# Static library for the core
-$(CORE_LIB): $(CORE_C_OBJ) $(CORE_CPP_OBJ)
-	avr-gcc-ar rcs $@ $^
-
-### 7 · Link, HEX, flash ######################################################
-build/firmware.elf: $(OBJ) $(CORE_LIB)
+$(B)/knockturnal.elf: $(OBJ)
 	avr-gcc $(LDFLAGS) $^ -o $@
 
-build/firmware.hex: build/firmware.elf
+$(B)/knockturnal.hex: $(B)/knockturnal.elf
 	avr-objcopy -O ihex -R .eeprom $< $@
+	avr-size $<
 
-# --- upload ---
-PROGRAMMER ?= stk500v1   # usbasp / usbtiny / ...
+# --- programming (Arduino as ISP by default) ---
+PROGRAMMER ?= stk500v1
 PORT       ?= /dev/ttyACM0
 BAUD       ?= 19200
-BITCLOCK   ?= 10
+AVRDUDE    := avrdude -p $(MCU) -c $(PROGRAMMER) -P $(PORT) -b $(BAUD)
 
-flash: build/firmware.hex
-	avrdude -p $(MCU) -c $(PROGRAMMER) -P $(PORT) -b $(BAUD) -B $(BITCLOCK) \
-	        -U flash:w:$<
+flash: $(B)/knockturnal.hex
+	$(AVRDUDE) -U flash:w:$<
 
-### 8 · Clean #################################################################
+fuses:
+	$(AVRDUDE) -U lfuse:w:0xE2:m
+
+# --- host-side unit tests ---
+$(B)/pwm_test: test/pwm_test.c src/pwm.c src/pwm.h
+	@mkdir -p $(B)
+	cc -O2 -Wall -Itest/mock -Isrc -o $@ $<
+
+test: $(B)/pwm_test
+	$(B)/pwm_test | tail -1
+
 clean:
-	rm -rf build
+	rm -rf $(B)
 
-.PHONY: all flash clean
-
+.PHONY: all flash fuses test clean
