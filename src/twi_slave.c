@@ -40,15 +40,26 @@ uint8_t twi_poll_write(void) {
     return 0;
 }
 
+/* ~1 us per poll at 8 MHz: a real START finishes within half an SCL period */
+#define START_TIMEOUT 2000
+
 ISR(USI_START_vect) {
+    /* The wait below can be long (slow master) or endless (floating or stuck
+       bus), so let Timer0 run the PWM meanwhile. Disable our own interrupt
+       first: USISIF stays set until the end and would re-enter. The start
+       detector holds SCL low meanwhile, so no clock edge is missed. */
+    USICR = _BV(USIWM1) | _BV(USICS1);
+    sei();
     state = ST_ADDR;
     DDRB &= ~_BV(SDA);
     /* wait for SCL low (START complete) or SDA high (it was a STOP) */
-    while ((PINB & _BV(SCL)) && !(PINB & _BV(SDA)))
+    uint16_t n = START_TIMEOUT;
+    while ((PINB & _BV(SCL)) && !(PINB & _BV(SDA)) && --n)
         ;
-    if (!(PINB & _BV(SDA)))                 /* START: also hold SCL low on counter overflow */
+    cli();
+    if (n && !(PINB & _BV(SDA)))            /* START: also hold SCL low on counter overflow */
         USICR = _BV(USISIE) | _BV(USIOIE) | _BV(USIWM1) | _BV(USIWM0) | _BV(USICS1);
-    else
+    else                                    /* STOP, or noise: back to idle */
         USICR = _BV(USISIE) | _BV(USIWM1) | _BV(USICS1);
     USISR = _BV(USISIF) | USISR_CLR;
 }

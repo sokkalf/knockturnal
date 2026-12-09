@@ -74,6 +74,15 @@ int main(void) {
     CHECK(twi_reg[REG_VERSION] == FW_VERSION && twi_reg[REG_ID] == FW_ID);
     CHECK(!twi_poll_write());
 
+    /* SDA low with SCL high that never completes (floating or stuck bus):
+       the START handler must give up and go back to idle */
+    PINB = _BV(SCL); USI_START_vect(); USISR &= ~FLAGS;
+    CHECK(!ovf_enabled() && (USICR & _BV(USISIE)));
+    /* STOP seen during the wait (SDA released first) */
+    PINB = _BV(SCL) | _BV(SDA); USI_START_vect(); USISR &= ~FLAGS;
+    CHECK(!ovf_enabled() && (USICR & _BV(USISIE)));
+    CHECK(!twi_poll_write());
+
     /* pointer wraps at the end of the register file */
     const uint8_t w2[] = { 0xAA, 0x02 };
     write_regs(TWI_ADDR, REG_ID, w2, 2);           /* 0x0F is RO, then wraps to 0x00 */
